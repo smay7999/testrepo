@@ -1,0 +1,58 @@
+name: glfw 3.5.1 macos no camera snap
+on: workflow_dispatch
+
+jobs:
+  build:
+    runs-on: macos-26
+    steps:
+      - name: build
+        run: |
+          git clone https://github.com/glfw/glfw
+          cd glfw
+          git checkout 3.5.1
+
+          git apply <<"EOF"
+          diff --git a/src/cocoa_platform.h b/src/cocoa_platform.h
+          index 175372d..b6a2bd5 100755
+          --- a/src/cocoa_platform.h
+          +++ b/src/cocoa_platform.h
+          @@ -156,6 +156,7 @@ typedef struct _GLFWwindowNS
+              // since the last cursor motion event was processed
+              // This is kept to counteract Cocoa doing the same internally
+              double          cursorWarpDeltaX, cursorWarpDeltaY;
+          +    double          cursorWarpTimestamp;
+          } _GLFWwindowNS;
+          
+          // Cocoa-specific global data
+          diff --git a/src/cocoa_window.m b/src/cocoa_window.m
+          index 6104980..a861d5e 100755
+          --- a/src/cocoa_window.m
+          +++ b/src/cocoa_window.m
+          @@ -425,6 +425,9 @@ - (void)mouseUp:(NSEvent *)event
+          
+          - (void)mouseMoved:(NSEvent *)event
+          {
+          +    if ([event timestamp] <= window->ns.cursorWarpTimestamp)
+          +        return; // late-arriving event
+          +
+              if (window->cursorMode == GLFW_CURSOR_DISABLED)
+              {
+                  const double dx = [event deltaX] - window->ns.cursorWarpDeltaX;
+          @@ -1658,6 +1661,8 @@ void _glfwSetCursorPosCocoa(_GLFWwindow* window, double x, double y)
+                                                        _glfwTransformYCocoa(globalPoint.y)));
+              }
+          
+          +    window->ns.cursorWarpTimestamp = [[NSProcessInfo processInfo] systemUptime];
+          +
+              // HACK: Calling this right after setting the cursor position prevents macOS
+              //       from freezing the cursor for a fraction of a second afterwards
+              if (window->cursorMode != GLFW_CURSOR_DISABLED)
+          EOF
+
+          cmake -B build -DBUILD_SHARED_LIBS=ON -DGLFW_BUILD_EXAMPLES=OFF -DGLFW_BUILD_TESTS=OFF -DGLFW_BUILD_DOCS=OFF -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64"
+          cmake --build build
+
+      - name: upload artifacts
+        uses: actions/upload-artifact@v7
+        with:
+          path: glfw/build/src/libglfw.3.5.dylib
